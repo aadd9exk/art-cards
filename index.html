@@ -108,6 +108,36 @@ h2{font-size:21px;line-height:1.3;font-weight:600;margin-top:4px;text-wrap:balan
 .sum.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .medium{margin-top:6px;font-size:12px;color:var(--muted)}
 .endcard .stage{display:flex;align-items:center;justify-content:center}
+.card{position:relative}
+.sum,.look,.medium{padding-right:52px}
+.fav{
+  position:absolute; z-index:3; width:44px; height:44px; border-radius:50%;
+  right:max(12px,env(safe-area-inset-right,0px)); bottom:calc(12px + env(safe-area-inset-bottom,0px));
+  background:var(--label); border:1px solid var(--line); color:var(--accent);
+  font-size:22px; line-height:42px; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.14);
+}
+.fav[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--label)}
+#favbtn{font-size:12px;padding:5px 11px;border:1px solid var(--line);border-radius:99px;background:var(--label);font-variant-numeric:tabular-nums}
+#favs{position:fixed;inset:0;z-index:15;background:var(--wall);display:flex;flex-direction:column}
+.favtop{
+  height:calc(44px + env(safe-area-inset-top,0px)); padding-top:env(safe-area-inset-top,0px);
+  padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(8px,env(safe-area-inset-right,0px));
+  display:flex; align-items:center; justify-content:space-between; flex:none;
+}
+.favtop h2{font-size:16px;margin:0;letter-spacing:.06em}
+#favclose{width:40px;height:40px;font-size:18px;color:var(--muted)}
+.favlist{
+  flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  padding:0 max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+}
+.favempty{padding:48px 0;text-align:center;color:var(--muted);font-size:13px}
+.favrow{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.favrow a{display:flex;gap:12px;align-items:center;flex:1;min-width:0;text-decoration:none}
+.favrow img{width:64px;height:64px;object-fit:cover;background:var(--ph);flex:none}
+.favrow .tx{min-width:0}
+.favrow .t{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.favrow .s{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.favrow .rm{font-size:12px;color:var(--muted);padding:10px 6px;flex:none}
 
 #zoom{position:fixed;inset:0;z-index:20;background:#000}
 .zs{width:100%;height:100%;overflow:auto;-webkit-overflow-scrolling:touch;display:flex}
@@ -125,11 +155,17 @@ h2{font-size:21px;line-height:1.3;font-weight:600;margin-top:4px;text-wrap:balan
   <h1 class="serif">名画カード</h1>
   <div class="right">
     <span id="count" aria-live="polite"></span>
+    <button id="favbtn" type="button" aria-label="お気に入り一覧">♥ 0</button>
     <button id="mode" type="button"></button>
   </div>
   <div class="bar"><i id="barfill"></i></div>
 </header>
 <main id="feed" aria-label="作品カード"></main>
+
+<div id="favs" hidden>
+  <div class="favtop"><h2 class="serif">お気に入り</h2><button id="favclose" type="button" aria-label="閉じる">✕</button></div>
+  <div class="favlist" id="favlist"></div>
+</div>
 
 <div id="zoom" hidden>
   <div class="zs"><img id="zimg" alt=""></div>
@@ -217,7 +253,7 @@ const store = {
   del(k){ try { localStorage.removeItem(k); } catch(e){} }
 };
 
-let mode = store.get("ahc1:mode") === "shuffle" ? "shuffle" : "chrono";
+let mode = store.get("ahc1:mode") === "chrono" ? "chrono" : "shuffle";
 let order = [];
 let current = 0;
 
@@ -273,6 +309,8 @@ function buildCard(w, pos){
   card.append(stage, label);
   card._w = w; card._img = img; card._msg = msg; card._src = src; card._urls = [];
   card._resolve = () => resolveImage(w.w); card._credit = "Wikipedia"; card._hi = null;
+  card._key = "w:" + w.w;
+  addFav(card, { title: w.t, artist: w.a, date: w.y, museum: "Wikipedia", page: "https://en.wikipedia.org/wiki/" + encodeURIComponent(w.w) });
   art.addEventListener("click", () => { if (card.classList.contains("done")) openZoom(card); });
   return card;
 }
@@ -327,6 +365,7 @@ async function loadCard(card){
     const info = await card._resolve();
     card._urls = info.urls;
     card._hi = info.hi || null;
+    if (favs[card._key] && !favs[card._key].url){ favs[card._key].url = info.urls[0]; saveFavs(); }
     await tryUrls(card._img, info.urls);
     card._src.href = info.page; card._src.textContent = "出典 " + card._credit; card._src.hidden = false;
     card.classList.add("done");
@@ -345,7 +384,8 @@ function render(startPos){
   feed.replaceChildren();
   makeOrder();
   order.forEach((idx, pos) => feed.append(buildCard(WORKS[idx], pos)));
-  modeBtn.textContent = mode === "shuffle" ? "シャッフル" : "年代順";
+  modeBtn.textContent = mode === "shuffle" ? "ランダム" : "年代順";
+  $(".bar").hidden = mode !== "chrono";
   modeBtn.setAttribute("aria-label", "並び順を切り替え（現在: " + modeBtn.textContent + "）");
   current = Math.min(Math.max(startPos || 0, 0), order.length - 1);
   requestAnimationFrame(() => {
@@ -370,16 +410,21 @@ function observe(){
 
 function updateCurrent(pos){
   current = pos;
-  countEl.textContent = pos < CUR
-    ? String(pos + 1).padStart(2, "0") + " / " + CUR
-    : "追加 " + String(pos - CUR + 1).padStart(2, "0");
-  fill.style.width = (Math.min(1, (pos + 1) / CUR) * 100) + "%";
-  if (mode === "chrono" && pos < CUR) store.set("ahc1:pos", String(pos));
+  if (mode === "chrono"){
+    countEl.textContent = pos < CUR
+      ? String(pos + 1).padStart(2, "0") + " / " + CUR
+      : "追加 " + String(pos - CUR + 1).padStart(2, "0");
+    fill.style.width = (Math.min(1, (pos + 1) / CUR) * 100) + "%";
+    if (pos < CUR) store.set("ahc1:pos", String(pos));
+  } else {
+    countEl.textContent = String(pos + 1).padStart(2, "0");
+  }
   const cards = feed.children;
   for (const k of [pos, pos + 1, pos + 2, pos - 1]){
     if (cards[k]) loadCard(cards[k]);
   }
-  if (pos >= cards.length - 4) loadMore();
+  const need = mode === "shuffle" ? extrasAhead(pos) < 8 : pos >= cards.length - 4;
+  if (need) loadMore();
 }
 
 feed.addEventListener("scroll", () => document.body.classList.add("moved"), { passive: true, once: true });
@@ -500,7 +545,9 @@ function buildExtra(it, pos){
 
   card._w = { w: it.key }; card._img = img; card._msg = msg; card._src = src; card._urls = [];
   card._resolve = () => Promise.resolve({ urls: it.urls, page: it.page, hi: it.hi });
-  card._credit = it.museum; card._hi = null;
+  card._credit = it.museum; card._hi = null; card._extra = true;
+  card._key = it.key;
+  addFav(card, { title: it.title, artist: it.artist, date: it.date, museum: it.museum, page: it.page });
   art.addEventListener("click", () => { if (card.classList.contains("done")) openZoom(card); });
   return card;
 }
@@ -519,8 +566,18 @@ function endCard(){
   return c;
 }
 
-async function loadMore(){
+let lastFail = 0;
+function extrasAhead(pos){
+  let n = 0;
+  for (let k = pos + 1; k < feed.children.length; k++) if (feed.children[k]._extra) n++;
+  return n;
+}
+function renumber(){
+  Array.prototype.forEach.call(feed.children, (c, i) => { if (!c.classList.contains("endcard")) c.dataset.pos = i; });
+}
+async function loadMore(force){
   if (loadingMore) return;
+  if (force !== true && Date.now() - lastFail < 30000) return;
   loadingMore = true;
   const ec = endCard();
   ec._msg.replaceChildren(document.createTextNode("作品を探しています…"));
@@ -534,22 +591,87 @@ async function loadMore(){
   if (!items.length){
     const retry = el("button", "", "もう一度試す");
     retry.type = "button";
-    retry.addEventListener("click", loadMore);
+    retry.addEventListener("click", () => loadMore(true));
     ec._msg.replaceChildren(document.createTextNode("追加の作品を取得できませんでした"), retry);
+    lastFail = Date.now();
     loadingMore = false;
     return;
   }
   ec.remove();
   for (const it of items){
-    const c = buildExtra(it, feed.children.length);
-    feed.append(c);
+    const c = buildExtra(it, 0);
+    const ahead = feed.children.length - (current + 3);
+    if (mode === "shuffle" && ahead > 0){
+      feed.insertBefore(c, feed.children[current + 3 + rnd(ahead + 1)] || null);
+    } else {
+      feed.append(c);
+    }
     if (io) io.observe(c);
     seen.add(it.key);
   }
+  renumber();
   store.set("ahc1:seen", JSON.stringify([...seen].slice(-3000)));
   loadingMore = false;
   updateCurrent(current);
 }
+
+/* お気に入り */
+let favs = {};
+try { favs = JSON.parse(store.get("ahc1:favs") || "{}") || {}; } catch(e){ favs = {}; }
+const favBtn = $("#favbtn"), favPanel = $("#favs"), favList = $("#favlist");
+function saveFavs(){ store.set("ahc1:favs", JSON.stringify(favs)); favBtn.textContent = "♥ " + Object.keys(favs).length; }
+function addFav(card, rec){
+  const b = el("button", "fav");
+  b.type = "button";
+  const sync = () => {
+    const on = !!favs[card._key];
+    b.textContent = on ? "♥" : "♡";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-label", on ? "お気に入りから外す" : "お気に入りに追加");
+  };
+  b.addEventListener("click", () => {
+    if (favs[card._key]) delete favs[card._key];
+    else favs[card._key] = Object.assign({}, rec, { url: (card._urls && card._urls[0]) || "", page: card._src.href || rec.page, t: Date.now() });
+    saveFavs(); sync();
+  });
+  card._sync = sync;
+  sync();
+  card.append(b);
+}
+function openFavs(){
+  favList.replaceChildren();
+  const rows = Object.entries(favs).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+  if (!rows.length){
+    favList.append(el("p", "favempty", "まだありません。作品の右下の ♡ を押すと、ここにたまります。"));
+  }
+  for (const [key, f] of rows){
+    const row = el("div", "favrow");
+    const a = el("a");
+    a.href = f.page || "#"; a.target = "_blank"; a.rel = "noopener";
+    const img = el("img"); img.alt = ""; img.loading = "lazy";
+    if (f.url) img.src = f.url;
+    const tx = el("div", "tx");
+    tx.append(el("div", "t", f.title), el("div", "s", f.artist + (f.date ? " · " + f.date : "")), el("div", "s", f.museum || ""));
+    a.append(img, tx);
+    const rm = el("button", "rm", "外す");
+    rm.type = "button";
+    rm.addEventListener("click", () => {
+      delete favs[key]; saveFavs(); row.remove();
+      Array.prototype.forEach.call(feed.children, c => { if (c._sync) c._sync(); });
+      if (!Object.keys(favs).length) openFavs();
+    });
+    row.append(a, rm);
+    favList.append(row);
+  }
+  favPanel.hidden = false;
+}
+function closeFavs(){
+  favPanel.hidden = true;
+  Array.prototype.forEach.call(feed.children, c => { if (c._sync) c._sync(); });
+}
+favBtn.addEventListener("click", openFavs);
+$("#favclose").addEventListener("click", closeFavs);
+favBtn.textContent = "♥ " + Object.keys(favs).length;
 
 /* 拡大表示 */
 const zoom = $("#zoom"), zimg = $("#zimg");
@@ -573,7 +695,8 @@ $("#zclose").addEventListener("click", closeZoom);
 
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !zoom.hidden){ closeZoom(); return; }
-  if (!zoom.hidden) return;
+  if (e.key === "Escape" && !favPanel.hidden){ closeFavs(); return; }
+  if (!zoom.hidden || !favPanel.hidden) return;
   if (e.key === "ArrowDown" || e.key === "ArrowRight"){ e.preventDefault(); feed.scrollBy({ top: feed.clientHeight, behavior: "smooth" }); }
   if (e.key === "ArrowUp" || e.key === "ArrowLeft"){ e.preventDefault(); feed.scrollBy({ top: -feed.clientHeight, behavior: "smooth" }); }
 });
