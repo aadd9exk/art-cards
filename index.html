@@ -106,6 +106,8 @@ h2{font-size:21px;line-height:1.3;font-weight:600;margin-top:4px;text-wrap:balan
 .look b{color:var(--accent);font-weight:600;margin-right:.5em;font-size:11px;letter-spacing:.06em}
 .en{font-family:"Iowan Old Style",Georgia,"Times New Roman",serif}
 .sum.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sum.clamp.open{display:block;-webkit-line-clamp:unset;max-height:34vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.more{display:block;margin-top:2px;padding:4px 0;font-size:12px;color:var(--accent);font-weight:600}
 .medium{margin-top:6px;font-size:12px;color:var(--muted)}
 .endcard .stage{display:flex;align-items:center;justify-content:center}
 .card{position:relative}
@@ -370,6 +372,7 @@ async function loadCard(card){
     card._src.href = info.page; card._src.textContent = "出典 " + card._credit; card._src.hidden = false;
     card.classList.add("done");
     card.dataset.state = "done";
+    checkClamp(card);
   } catch (e){
     store.del("ahc1:img:" + card._w.w);
     card.dataset.state = "error";
@@ -513,6 +516,13 @@ async function fetchMet(){
   });
 }
 
+function checkClamp(card){
+  if (!card._sum) return;
+  const s = card._sum;
+  if (s.classList.contains("open")){ card._more.hidden = false; return; }
+  card._more.hidden = !(s.scrollHeight > s.clientHeight + 1);
+}
+
 function buildExtra(it, pos){
   const card = el("section", "card");
   card.dataset.pos = pos;
@@ -538,7 +548,19 @@ function buildExtra(it, pos){
   const by = el("p", "by", it.artist + " ");
   if (it.bio) by.append(el("small", "", it.bio));
   inner.append(meta, h2, orig, by);
-  if (it.desc) inner.append(el("p", "sum clamp", it.desc));
+  if (it.desc){
+    const sum = el("p", "sum clamp en", it.desc);
+    const more = el("button", "more", "続きを読む ▾");
+    more.type = "button"; more.hidden = true;
+    more.addEventListener("click", () => {
+      const open = sum.classList.toggle("open");
+      more.textContent = open ? "閉じる ▴" : "続きを読む ▾";
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!open) sum.scrollTop = 0;
+    });
+    inner.append(sum, more);
+    card._sum = sum; card._more = more;
+  }
   if (it.medium) inner.append(el("p", "medium", it.medium));
   label.append(inner);
   card.append(stage, label);
@@ -704,7 +726,10 @@ document.addEventListener("keydown", e => {
 let resizeT;
 window.addEventListener("resize", () => {
   clearTimeout(resizeT);
-  resizeT = setTimeout(() => { feed.scrollTop = current * feed.clientHeight; }, 150);
+  resizeT = setTimeout(() => {
+    feed.scrollTop = current * feed.clientHeight;
+    Array.prototype.forEach.call(feed.children, c => { if (c._sum) checkClamp(c); });
+  }, 150);
 });
 
 const saved = parseInt(store.get("ahc1:pos") || "0", 10);
