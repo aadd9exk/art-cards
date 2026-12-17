@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="名画カード">
+<meta name="theme-color" content="#e9e9e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1012" media="(prefers-color-scheme: dark)">
+<title>名画カード</title>
+<style>
+/* 美術館の壁ラベル風。壁は青みのある中性色、アクセントはウルトラマリン。 */
+:root{
+  --wall:#e9e9e6; --label:#fafaf8; --ink:#15171a; --muted:#596068;
+  --line:#d2d3cf; --accent:#2b3b8f; --ph:#d8d9d5;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --wall:#0e1012; --label:#171a1e; --ink:#eceef0; --muted:#9299a2;
+    --line:#2a2e33; --accent:#93a5ff; --ph:#20242a;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+@supports (height:100dvh){html,body{height:100dvh}}
+body{
+  background:var(--wall); color:var(--ink);
+  font:14px/1.6 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+  -webkit-text-size-adjust:100%; overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.serif{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif}
+
+header{
+  position:fixed; inset:0 0 auto 0; z-index:5; background:var(--wall);
+  height:calc(44px + env(safe-area-inset-top,0px));
+  padding-top:env(safe-area-inset-top,0px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+header h1{font-size:16px;font-weight:600;letter-spacing:.06em}
+.right{display:flex;align-items:center;gap:12px}
+#count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.04em}
+#mode{
+  font-size:12px;padding:5px 11px;border:1px solid var(--line);border-radius:99px;
+  background:var(--label);
+}
+.bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s ease}
+
+main{
+  height:100%; overflow-y:auto; scroll-snap-type:y mandatory;
+  overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+}
+.card{
+  height:100%; scroll-snap-align:start; scroll-snap-stop:always;
+  display:flex; flex-direction:column;
+  padding-top:calc(46px + env(safe-area-inset-top,0px));
+}
+.stage{flex:1;min-height:0;position:relative}
+.art{
+  position:absolute; inset:6px max(16px,env(safe-area-inset-right,0px)) 26px max(16px,env(safe-area-inset-left,0px));
+  display:flex; align-items:center; justify-content:center; cursor:zoom-in;
+}
+.art img{
+  display:block; max-width:100%; max-height:100%; object-fit:contain;
+  box-shadow:0 1px 2px rgba(0,0,0,.25),0 10px 28px rgba(0,0,0,.18);
+  opacity:0; transition:opacity .3s ease;
+}
+.card.done .art img{opacity:1}
+.msg{
+  position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:10px; text-align:center; color:var(--muted); font-size:13px; padding:0 24px; pointer-events:none;
+}
+.card.done .msg{display:none}
+.msg button{pointer-events:auto;border:1px solid var(--line);border-radius:99px;padding:6px 14px;background:var(--label);color:var(--ink)}
+.src{
+  position:absolute; right:max(16px,env(safe-area-inset-right,0px)); bottom:6px;
+  font-size:11px; color:var(--muted); text-decoration:none; padding:4px 0;
+}
+.hint{
+  position:absolute; left:0; right:0; bottom:6px; text-align:center; font-size:11px;
+  color:var(--muted); letter-spacing:.08em; pointer-events:none;
+}
+body.moved .hint{display:none}
+
+.label{
+  background:var(--label); border-top:1px solid var(--line);
+  padding:14px max(16px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+}
+.label>div{max-width:560px;margin:0 auto}
+.meta{display:flex;justify-content:space-between;gap:12px;font-size:11px;letter-spacing:.06em;color:var(--muted)}
+.era{color:var(--accent);font-weight:600}
+.year{font-variant-numeric:tabular-nums}
+h2{font-size:21px;line-height:1.3;font-weight:600;margin-top:4px;text-wrap:balance}
+.orig{font-size:12px;color:var(--muted);font-style:italic}
+.by{margin-top:6px;font-size:13px}
+.by small{color:var(--muted);font-size:12px}
+.sum{margin-top:8px;font-size:14px}
+.look{margin-top:6px;font-size:13px;color:var(--muted)}
+.look b{color:var(--accent);font-weight:600;margin-right:.5em;font-size:11px;letter-spacing:.06em}
+
+#zoom{position:fixed;inset:0;z-index:20;background:#000}
+.zs{width:100%;height:100%;overflow:auto;-webkit-overflow-scrolling:touch;display:flex}
+#zimg{display:block;margin:auto;max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+#zoom.big #zimg{max-width:none;max-height:none;width:230vw;height:auto;cursor:zoom-out}
+#zclose{
+  position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:max(12px,env(safe-area-inset-right,0px));
+  width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:20px;line-height:40px;
+}
+@media (prefers-reduced-motion: reduce){.art img,.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1 class="serif">名画カード</h1>
+  <div class="right">
+    <span id="count" aria-live="polite"></span>
+    <button id="mode" type="button"></button>
+  </div>
+  <div class="bar"><i id="barfill"></i></div>
+</header>
+<main id="feed" aria-label="作品カード"></main>
+
+<div id="zoom" hidden>
+  <div class="zs"><img id="zimg" alt=""></div>
+  <button id="zclose" type="button" aria-label="閉じる">✕</button>
+</div>
+
+<noscript><p style="padding:80px 16px">JavaScriptを有効にしてください。</p></noscript>
+
+<script>
+/* 作品データ。w はWikipedia英語版の記事名で、画像はそこから取得する。 */
+const WORKS = [
+  {w:"Ognissanti_Madonna", t:"オニサンティの聖母", o:"Maestà di Ognissanti", a:"ジョット・ディ・ボンドーネ", life:"1267頃–1337", y:"1310年頃", p:"ウフィツィ美術館", era:"中世末期",
+   s:"金地の板絵ながら、聖母子に重みと奥行きを持たせた。人物を「そこにいる体」として描く流れの出発点とされる。", l:"玉座に座る聖母の膝まわりの、衣のふくらみ。"},
+  {w:"Arnolfini_Portrait", t:"アルノルフィーニ夫妻像", o:"Arnolfini Portrait", a:"ヤン・ファン・エイク", life:"1390頃–1441", y:"1434年", p:"ナショナル・ギャラリー（ロンドン）", era:"北方ルネサンス",
+   s:"透明な油彩の層を重ねて、布や金属の質感まで描き込んだ夫妻の肖像。油彩画の技術を押し広げた作品として知られる。", l:"奥の壁の凸面鏡に、部屋の反対側が映っている。"},
+  {w:"The_Birth_of_Venus", t:"ヴィーナスの誕生", o:"La nascita di Venere", a:"サンドロ・ボッティチェッリ", life:"1445頃–1510", y:"1485年頃", p:"ウフィツィ美術館", era:"初期ルネサンス",
+   s:"貝殻に乗って海から現れた女神を、流れるような線で描いた神話画。古代神話を大画面の主題にした初期ルネサンスの代表作。", l:"輪郭線のなめらかさと、風に舞う髪や衣。"},
+  {w:"The_Garden_of_Earthly_Delights", t:"快楽の園", o:"De tuin der lusten", a:"ヒエロニムス・ボス", life:"1450頃–1516", y:"1490〜1510年頃", p:"プラド美術館", era:"北方ルネサンス",
+   s:"三連祭壇画の形で、楽園、奇妙な人々であふれる地上、地獄の場面を並べた。細部を探すほど発見がある。", l:"左・中央・右で場面が変わる三連構成。"},
+  {w:"Mona_Lisa", t:"モナ・リザ", o:"Mona Lisa", a:"レオナルド・ダ・ヴィンチ", life:"1452–1519", y:"1503〜1519年頃", p:"ルーヴル美術館", era:"盛期ルネサンス",
+   s:"輪郭をぼかす「スフマート」で、柔らかい表情と空気の奥行きを出した肖像画。世界でもっとも有名な絵のひとつ。", l:"口元と目元の、はっきり決めきらない陰影。"},
+  {w:"The_Creation_of_Adam", t:"アダムの創造", o:"Creazione di Adamo", a:"ミケランジェロ・ブオナローティ", life:"1475–1564", y:"1508〜1512年", p:"システィーナ礼拝堂（ヴァチカン）", era:"盛期ルネサンス",
+   s:"礼拝堂の天井画の一場面。神がアダムに命を与える直前を、力強い人体表現で描いた。", l:"触れそうで触れていない、二人の指先。"},
+  {w:"The_School_of_Athens", t:"アテナイの学堂", o:"La Scuola di Atene", a:"ラファエロ・サンティ", life:"1483–1520", y:"1509〜1511年", p:"ヴァチカン宮殿（署名の間）", era:"盛期ルネサンス",
+   s:"古代ギリシアの哲学者たちが一堂に会する壁画。一点透視の建築空間に、多くの人物を整然と配置した。", l:"中央のプラトンとアリストテレスの、身振りの違い。"},
+  {w:"The_Hunters_in_the_Snow", t:"雪中の狩人", o:"Jagers in de sneeuw", a:"ピーテル・ブリューゲル（父）", life:"1525頃–1569", y:"1565年", p:"ウィーン美術史美術館", era:"北方ルネサンス",
+   s:"冬の村と、氷の上で遊ぶ人々を高い視点から見渡した風景画。季節を描いた連作の一枚とされる。", l:"手前の狩人たちと、遠くのスケートをする人々の距離感。"},
+  {w:"The_Burial_of_the_Count_of_Orgaz", t:"オルガス伯の埋葬", o:"El entierro del conde de Orgaz", a:"エル・グレコ", life:"1541–1614", y:"1586〜1588年", p:"サント・トメ教会（トレド）", era:"マニエリスム",
+   s:"地上の埋葬と天上の光景を、上下二段に描いた大作。縦に引き伸ばされた人体が、独特の緊張感を生む。", l:"下段の黒い服の人々と、上段の雲間の聖人たちの対比。"},
+  {w:"The_Calling_of_Saint_Matthew", t:"聖マタイの召命", o:"Vocazione di san Matteo", a:"カラヴァッジョ", life:"1571–1610", y:"1599〜1600年", p:"サン・ルイジ・デイ・フランチェージ聖堂（ローマ）", era:"バロック",
+   s:"暗い室内に差し込む光で、徴税人マタイが呼ばれる瞬間を描いた。強い明暗がバロックの劇的な表現につながった。", l:"右から入る光と、イエスの指さす手。"},
+  {w:"The_Night_Watch", t:"夜警", o:"De Nachtwacht", a:"レンブラント・ファン・レイン", life:"1606–1669", y:"1642年", p:"アムステルダム国立美術館", era:"バロック",
+   s:"市民隊の集団肖像を、動きのある一場面として描いた。光と影の対比で、舞台のような緊張感を出している。", l:"光に浮かぶ黄色い服の少女と、中央の隊長。"},
+  {w:"Las_Meninas", t:"ラス・メニーナス", o:"Las Meninas", a:"ディエゴ・ベラスケス", life:"1599–1660", y:"1656年", p:"プラド美術館", era:"バロック",
+   s:"王女と侍女たち、そして絵を描く画家自身が並ぶ集団像。誰がどこから誰を見ているのか、解釈が分かれる作品。", l:"奥の鏡に映る、国王夫妻とされる二人。"},
+  {w:"Girl_with_a_Pearl_Earring", t:"真珠の耳飾りの少女", o:"Meisje met de parel", a:"ヨハネス・フェルメール", life:"1632–1675", y:"1665年頃", p:"マウリッツハイス美術館", era:"バロック",
+   s:"特定の人物の肖像というより、表情を描く「トローニー」と考えられている。暗い背景に顔と真珠の光が浮かぶ。", l:"振り向いた瞬間のような、視線と半開きの唇。"},
+  {w:"Wanderer_above_the_Sea_of_Fog", t:"雲海の上の旅人", o:"Der Wanderer über dem Nebelmeer", a:"カスパー・ダーヴィト・フリードリヒ", life:"1774–1840", y:"1818年頃", p:"ハンブルク美術館", era:"ロマン主義",
+   s:"山頂に立つ後ろ姿の人物が、霧の海を見下ろす。自然の大きさと人の小ささを描いた、ロマン主義を象徴する一枚。", l:"背を向けた人物に、見る側の視線が重なる。"},
+  {w:"The_Raft_of_the_Medusa", t:"メデューズ号の筏", o:"Le Radeau de la Méduse", a:"テオドール・ジェリコー", life:"1791–1824", y:"1818〜1819年", p:"ルーヴル美術館", era:"ロマン主義",
+   s:"実際の難破事故を題材にした大作。漂流者たちが遠くの船に気づく瞬間を、劇的な構図で描いた。", l:"三角形に積み上がる人々の、絶望と希望の振れ幅。"},
+  {w:"Saturn_Devouring_His_Son", t:"我が子を食らうサトゥルヌス", o:"Saturno devorando a su hijo", a:"フランシスコ・デ・ゴヤ", life:"1746–1828", y:"1819〜1823年", p:"プラド美術館", era:"ロマン主義",
+   s:"晩年の「黒い絵」連作の一枚。ローマ神話の神の話を、恐怖そのものとして描いた。", l:"暗闇の中で見開かれた、サトゥルヌスの目。"},
+  {w:"Liberty_Leading_the_People", t:"民衆を導く自由の女神", o:"La Liberté guidant le peuple", a:"ウジェーヌ・ドラクロワ", life:"1798–1863", y:"1830年", p:"ルーヴル美術館", era:"ロマン主義",
+   s:"七月革命を題材に、三色旗を掲げる女性が民衆を率いる。色と動きで感情を伝える、ロマン主義の代表作。", l:"倒れた人々の上を進む、旗の青・白・赤。"},
+  {w:"The_Great_Wave_off_Kanagawa", t:"神奈川沖浪裏", o:"冨嶽三十六景", a:"葛飾北斎", life:"1760–1849", y:"1831年頃", p:"木版画のため、複数の美術館が所蔵", era:"浮世絵",
+   s:"大波の向こうに小さな富士を置いた浮世絵。ヨーロッパに渡り、印象派など多くの画家に影響を与えた。", l:"波頭が爪のように伸びる、波の描き方。"},
+  {w:"Rain,_Steam_and_Speed", t:"雨、蒸気、速力", o:"Rain, Steam and Speed – The Great Western Railway", a:"J.M.W.ターナー", life:"1775–1851", y:"1844年", p:"ナショナル・ギャラリー（ロンドン）", era:"ロマン主義",
+   s:"雨と霧の中を走る蒸気機関車を、ぼんやりした光の塊で描いた。形よりも、大気や速度の印象を優先している。", l:"画面の奥から迫ってくる、機関車の黒い影。"},
+  {w:"A_Burial_at_Ornans", t:"オルナンの埋葬", o:"Un enterrement à Ornans", a:"ギュスターヴ・クールベ", life:"1819–1877", y:"1849〜1850年", p:"オルセー美術館", era:"写実主義",
+   s:"田舎町の葬儀を、歴史画のような大画面で描いた。理想化せず見たままを描く、写実主義の宣言のような作品。", l:"並ぶ村人たちの、飾らない顔。"},
+  {w:"Le_Déjeuner_sur_l'herbe", t:"草上の昼食", o:"Le Déjeuner sur l'herbe", a:"エドゥアール・マネ", life:"1832–1883", y:"1863年", p:"オルセー美術館", era:"印象派の先駆",
+   s:"服を着た男性と裸の女性が並ぶ構図が、発表当時に大きな非難を受けた。神話ではなく現代の場面として描いた点が新しかった。", l:"理想化されていない、こちらを見つめる裸婦。"},
+  {w:"Impression,_Sunrise", t:"印象、日の出", o:"Impression, soleil levant", a:"クロード・モネ", life:"1840–1926", y:"1872年", p:"マルモッタン・モネ美術館", era:"印象派",
+   s:"霧がかった港の朝日を、素早い筆致で描いた。この作品名が「印象派」という呼び名の由来になった。", l:"水面に映る、オレンジ色の太陽と光。"},
+  {w:"A_Sunday_Afternoon_on_the_Island_of_La_Grande_Jatte", t:"グランド・ジャット島の日曜日の午後", o:"Un dimanche après-midi à l'Île de la Grande Jatte", a:"ジョルジュ・スーラ", life:"1859–1891", y:"1884〜1886年", p:"シカゴ美術館", era:"新印象派",
+   s:"小さな色の点を並べて光を表現する、点描の代表作。川辺で過ごす人々が、静止したように並んでいる。", l:"近づくと、色の粒でできていることがわかる。"},
+  {w:"The_Starry_Night", t:"星月夜", o:"De sterrennacht", a:"フィンセント・ファン・ゴッホ", life:"1853–1890", y:"1889年", p:"ニューヨーク近代美術館（MoMA）", era:"後期印象派",
+   s:"療養院の窓から見た夜空をもとに、うねる筆致で描いた。見た景色に自分の感情を重ねる、後期の代表作。", l:"渦を巻く空と、手前にそびえる糸杉。"},
+  {w:"The_Scream", t:"叫び", o:"Skrik", a:"エドヴァルド・ムンク", life:"1863–1944", y:"1893年", p:"ノルウェー国立美術館ほか（複数のバージョン）", era:"象徴主義",
+   s:"夕暮れの橋の上で、不安に襲われた人物を描いた。うねる空と顔のゆがみが、内面の叫びを表す。", l:"赤く染まった空と、遠くを歩く二人の人物。"},
+  {w:"The_Card_Players", t:"カード遊びをする人々", o:"Les Joueurs de cartes", a:"ポール・セザンヌ", life:"1839–1906", y:"1890年代", p:"オルセー美術館ほか（連作）", era:"後期印象派",
+   s:"農夫たちがカードに向かう連作。対象を円筒や球のような基本の形でとらえる見方は、のちのキュビスムに影響した。", l:"動かない人物と、どっしりした机の構図。"},
+  {w:"Les_Demoiselles_d'Avignon", t:"アヴィニョンの娘たち", o:"Les Demoiselles d'Avignon", a:"パブロ・ピカソ", life:"1881–1973", y:"1907年", p:"ニューヨーク近代美術館（MoMA）", era:"キュビスム",
+   s:"女性たちの体を角張った面に分解し、複数の視点を一枚に収めた。キュビスムの出発点といわれる。", l:"右側二人の、仮面のような顔。"},
+  {w:"The_Kiss_(Klimt)", t:"接吻", o:"Der Kuss", a:"グスタフ・クリムト", life:"1862–1918", y:"1907〜1908年", p:"ベルヴェデーレ宮殿（ウィーン）", era:"ウィーン分離派",
+   s:"金箔を使った装飾的な画面に、抱き合う二人が溶け込む。平面的な模様と、人物の繊細な表情が同居している。", l:"金の渦や四角い模様と、肌の質感の対比。"},
+  {w:"Dance_(Matisse)", t:"ダンス", o:"La Danse", a:"アンリ・マティス", life:"1869–1954", y:"1910年", p:"エルミタージュ美術館", era:"フォーヴィスム以降",
+   s:"赤・青・緑の三色だけで、輪になって踊る人々を描いた。色の面で動きと感情を伝えている。", l:"輪がつながらず、指先で一瞬ほどけている部分。"},
+  {w:"Composition_VII", t:"コンポジションVII", o:"Komposition VII", a:"ワシリー・カンディンスキー", life:"1866–1944", y:"1913年", p:"トレチャコフ美術館", era:"抽象絵画",
+   s:"具体的なものの形を描かず、色と形だけで構成した抽象画。音楽を作るように画面を組み立てた。", l:"画面の中心から広がる、渦のような動き。"},
+  {w:"Black_Square", t:"黒の正方形", o:"Чёрный квадрат", a:"カジミール・マレーヴィチ", life:"1879–1935", y:"1915年", p:"トレチャコフ美術館", era:"シュプレマティスム",
+   s:"白地に黒い正方形だけを置いた。絵は何かを描写しなくてもよい、という考えを突き詰めた作品。", l:"表面のひびや塗りむら。"},
+  {w:"Composition_with_Red,_Blue_and_Yellow", t:"赤・青・黄のコンポジション", o:"Composition with Red, Blue and Yellow", a:"ピート・モンドリアン", life:"1872–1944", y:"1930年", p:"チューリヒ美術館", era:"新造形主義",
+   s:"垂直と水平の黒い線と、赤・青・黄の面だけで画面を構成した。余計なものを削った先にある調和を目指した。", l:"面の大きさのバランスと、線の太さ。"}
+];
+
+const $ = (s, r = document) => r.querySelector(s);
+const feed = $("#feed"), countEl = $("#count"), fill = $("#barfill"), modeBtn = $("#mode");
+const API = "https://en.wikipedia.org/api/rest_v1/page/summary/";
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+};
+
+let mode = store.get("ahc1:mode") === "shuffle" ? "shuffle" : "chrono";
+let order = [];
+let current = 0;
+
+function makeOrder(){
+  order = WORKS.map((_, i) => i);
+  if (mode === "shuffle"){
+    for (let i = order.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+  }
+}
+
+function el(tag, cls, text){
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function buildCard(w, pos){
+  const card = el("section", "card");
+  card.dataset.pos = pos;
+
+  const stage = el("div", "stage");
+  const art = el("button", "art");
+  art.type = "button";
+  art.setAttribute("aria-label", w.t + "を拡大");
+  const img = el("img");
+  img.alt = w.t + "（" + w.a + "）";
+  img.decoding = "async";
+  art.append(img);
+  const msg = el("div", "msg", "読み込み中…");
+  const src = el("a", "src", "出典 Wikipedia");
+  src.target = "_blank"; src.rel = "noopener"; src.hidden = true;
+  stage.append(art, msg, src);
+  if (pos === 0){ stage.append(el("div", "hint", "上にスワイプして次へ")); }
+
+  const label = el("article", "label");
+  const inner = el("div");
+  const meta = el("p", "meta");
+  meta.append(el("span", "era", w.era), el("span", "year", w.y));
+  const h2 = el("h2", "serif", w.t);
+  const orig = el("p", "orig", w.o);
+  const by = el("p", "by", w.a + " ");
+  by.append(el("small", "", w.life + "・" + w.p));
+  const sum = el("p", "sum", w.s);
+  const look = el("p", "look");
+  look.append(el("b", "", "見どころ"), document.createTextNode(w.l));
+  inner.append(meta, h2, orig, by, sum, look);
+  label.append(inner);
+
+  card.append(stage, label);
+  card._w = w; card._img = img; card._msg = msg; card._src = src; card._urls = [];
+  art.addEventListener("click", () => { if (card.classList.contains("done")) openZoom(card); });
+  return card;
+}
+
+async function resolveImage(title){
+  const key = "ahc1:img:" + title;
+  const cached = store.get(key);
+  if (cached){ try { return JSON.parse(cached); } catch(e){ store.del(key); } }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(API + encodeURIComponent(title), { signal: ctrl.signal });
+    if (!r.ok) throw new Error("http " + r.status);
+    const j = await r.json();
+    const th = j.thumbnail && j.thumbnail.source;
+    const og = j.originalimage && j.originalimage.source;
+    const urls = [];
+    if (th){
+      const big = th.replace(/\/\d+px-([^\/]+)$/, "/900px-$1");
+      urls.push(big);
+      if (big !== th) urls.push(th);
+    }
+    if (og) urls.push(og);
+    if (!urls.length) throw new Error("no image");
+    const page = (j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page) || ("https://en.wikipedia.org/wiki/" + encodeURIComponent(title));
+    const out = { urls, page };
+    store.set(key, JSON.stringify(out));
+    return out;
+  } finally { clearTimeout(timer); }
+}
+
+function tryUrls(img, urls){
+  return new Promise((resolve, reject) => {
+    let i = 0;
+    const next = () => {
+      if (i >= urls.length) return reject(new Error("img"));
+      img.onload = () => resolve(urls[i - 1]);
+      img.onerror = next;
+      img.src = urls[i++];
+    };
+    next();
+  });
+}
+
+async function loadCard(card){
+  const st = card.dataset.state;
+  if (st === "loading" || st === "done") return;
+  card.dataset.state = "loading";
+  card._msg.replaceChildren(document.createTextNode("読み込み中…"));
+  try {
+    const info = await resolveImage(card._w.w);
+    card._urls = info.urls;
+    await tryUrls(card._img, info.urls);
+    card._src.href = info.page; card._src.hidden = false;
+    card.classList.add("done");
+    card.dataset.state = "done";
+  } catch (e){
+    store.del("ahc1:img:" + card._w.w);
+    card.dataset.state = "error";
+    const retry = el("button", "", "もう一度読み込む");
+    retry.type = "button";
+    retry.addEventListener("click", () => loadCard(card));
+    card._msg.replaceChildren(document.createTextNode("画像を読み込めませんでした"), retry);
+  }
+}
+
+function render(startPos){
+  feed.replaceChildren();
+  makeOrder();
+  order.forEach((idx, pos) => feed.append(buildCard(WORKS[idx], pos)));
+  modeBtn.textContent = mode === "shuffle" ? "シャッフル" : "年代順";
+  modeBtn.setAttribute("aria-label", "並び順を切り替え（現在: " + modeBtn.textContent + "）");
+  current = Math.min(Math.max(startPos || 0, 0), order.length - 1);
+  requestAnimationFrame(() => {
+    feed.scrollTop = current * feed.clientHeight;
+    observe();
+    updateCurrent(current);
+  });
+}
+
+let io = null;
+function observe(){
+  if (io) io.disconnect();
+  io = new IntersectionObserver(entries => {
+    for (const e of entries){
+      if (e.isIntersecting && e.intersectionRatio >= 0.6){
+        updateCurrent(Number(e.target.dataset.pos));
+      }
+    }
+  }, { root: feed, threshold: [0.6] });
+  feed.querySelectorAll(".card").forEach(c => io.observe(c));
+}
+
+function updateCurrent(pos){
+  current = pos;
+  const n = order.length;
+  countEl.textContent = String(pos + 1).padStart(2, "0") + " / " + n;
+  fill.style.width = ((pos + 1) / n * 100) + "%";
+  if (mode === "chrono") store.set("ahc1:pos", String(pos));
+  const cards = feed.children;
+  for (const k of [pos, pos + 1, pos + 2, pos - 1]){
+    if (cards[k]) loadCard(cards[k]);
+  }
+}
+
+feed.addEventListener("scroll", () => document.body.classList.add("moved"), { passive: true, once: true });
+
+modeBtn.addEventListener("click", () => {
+  mode = mode === "chrono" ? "shuffle" : "chrono";
+  store.set("ahc1:mode", mode);
+  render(0);
+});
+
+/* 拡大表示 */
+const zoom = $("#zoom"), zimg = $("#zimg");
+function openZoom(card){
+  const base = card._urls[0];
+  zoom.classList.remove("big");
+  zimg.alt = card._img.alt;
+  zimg.onerror = () => { zimg.onerror = null; zimg.src = card._img.currentSrc || base; };
+  zimg.src = card._img.currentSrc || base;
+  const hi = base.replace(/\/900px-/, "/1600px-");
+  if (hi !== base){
+    const probe = new Image();
+    probe.onload = () => { zimg.src = hi; };
+    probe.src = hi;
+  }
+  zoom.hidden = false;
+}
+function closeZoom(){ zoom.hidden = true; zimg.removeAttribute("src"); }
+zimg.addEventListener("click", () => zoom.classList.toggle("big"));
+$("#zclose").addEventListener("click", closeZoom);
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !zoom.hidden){ closeZoom(); return; }
+  if (!zoom.hidden) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowRight"){ e.preventDefault(); feed.scrollBy({ top: feed.clientHeight, behavior: "smooth" }); }
+  if (e.key === "ArrowUp" || e.key === "ArrowLeft"){ e.preventDefault(); feed.scrollBy({ top: -feed.clientHeight, behavior: "smooth" }); }
+});
+
+let resizeT;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { feed.scrollTop = current * feed.clientHeight; }, 150);
+});
+
+const saved = parseInt(store.get("ahc1:pos") || "0", 10);
+render(mode === "chrono" && saved > 0 ? saved : 0);
+</script>
+</body>
+</html>
