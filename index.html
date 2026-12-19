@@ -311,7 +311,7 @@ function buildCard(w, pos){
   card.append(stage, label);
   card._w = w; card._img = img; card._msg = msg; card._src = src; card._urls = [];
   card._resolve = () => resolveImage(w.w); card._credit = "Wikipedia"; card._hi = null;
-  card._key = "w:" + w.w;
+  card._key = "w:" + w.w; card._year = yearOf(w.y); card._ci = pos;
   addFav(card, { title: w.t, artist: w.a, date: w.y, museum: "Wikipedia", page: "https://en.wikipedia.org/wiki/" + encodeURIComponent(w.w) });
   art.addEventListener("click", () => { if (card.classList.contains("done")) openZoom(card); });
   return card;
@@ -395,6 +395,8 @@ function render(startPos){
   $(".bar").hidden = mode !== "chrono";
   modeBtn.setAttribute("aria-label", "並び順を切り替え（現在: " + modeBtn.textContent + "）");
   current = Math.min(Math.max(startPos || 0, 0), order.length - 1);
+  bank.forEach(it => insertCard(buildExtra(it, 0)));
+  renumber();
   requestAnimationFrame(() => {
     feed.scrollTop = current * feed.clientHeight;
     observe();
@@ -415,23 +417,27 @@ function observe(){
   feed.querySelectorAll(".card").forEach(c => io.observe(c));
 }
 
+let seenT;
+function markSeen(k){
+  if (seen.has(k)) return;
+  seen.add(k);
+  clearTimeout(seenT);
+  seenT = setTimeout(() => store.set("ahc1:seen", JSON.stringify([...seen].slice(-3000))), 1500);
+}
 function updateCurrent(pos){
   current = pos;
+  const cards = feed.children, cur = cards[pos];
+  const total = cards.length - (feed.querySelector(".endcard") ? 1 : 0);
+  if (cur && cur._extra) markSeen(cur._key);
   if (mode === "chrono"){
-    countEl.textContent = pos < CUR
-      ? String(pos + 1).padStart(2, "0") + " / " + CUR
-      : "追加 " + String(pos - CUR + 1).padStart(2, "0");
-    fill.style.width = (Math.min(1, (pos + 1) / CUR) * 100) + "%";
-    if (pos < CUR) store.set("ahc1:pos", String(pos));
+    countEl.textContent = String(pos + 1).padStart(2, "0") + " / " + total;
+    fill.style.width = (Math.min(1, (pos + 1) / total) * 100) + "%";
+    if (cur && cur._ci != null) store.set("ahc1:pos", String(cur._ci));
   } else {
     countEl.textContent = String(pos + 1).padStart(2, "0");
   }
-  const cards = feed.children;
-  for (const k of [pos, pos + 1, pos + 2, pos - 1]){
-    if (cards[k]) loadCard(cards[k]);
-  }
-  const need = mode === "shuffle" ? extrasAhead(pos) < 8 : pos >= cards.length - 4;
-  if (need) loadMore();
+  for (let k = pos - 1; k <= pos + 6; k++){ if (cards[k]) loadCard(cards[k]); }
+  if (extrasAhead(pos) < 20 || pos >= cards.length - 4) loadMore();
 }
 
 feed.addEventListener("scroll", () => document.body.classList.add("moved"), { passive: true, once: true });
@@ -445,7 +451,8 @@ modeBtn.addEventListener("click", () => {
 /* 32枚の後ろに、美術館の公開データから作品を追加する（英語表記） */
 const TERMS = ["landscape","portrait","still life","sea","garden","winter","woman","religious","city","flowers",
   "river","night","mountain","harbor","interior","animals","battle","mythology","self-portrait","street",
-  "village","farm","ship","horse","child","saint","summer","snow","bridge","window"];
+  "village","farm","ship","horse","child","saint","summer","snow","bridge","window",
+  "Italian","Dutch","French","Spanish","Flemish","German","British","American","Japanese","Chinese","Russian"];
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -467,17 +474,48 @@ async function getJSON(url){
 let seen = new Set();
 try { seen = new Set(JSON.parse(store.get("ahc1:seen") || "[]")); } catch(e){}
 
-async function fetchAIC(){
-  const q = pick(TERMS) + " painting", page = 1 + rnd(4);
-  const j = await getJSON("https://api.artic.edu/api/v1/artworks/search?q=" + encodeURIComponent(q) +
-    "&limit=100&page=" + page +
-    "&fields=id,title,artist_display,date_display,image_id,style_title,short_description,medium_display,artwork_type_title,is_public_domain");
+function yearOf(str){
+  str = String(str || "");
+  let m = str.match(/(\d{1,2})(?:st|nd|rd|th) century/i);
+  if (m) return (parseInt(m[1], 10) - 1) * 100 + 50;
+  m = str.match(/\d{3,4}/);
+  return m ? parseInt(m[0], 10) : null;
+}
+const mid = (a, b, str) => (typeof a === "number" && typeof b === "number") ? Math.round((a + b) / 2) : yearOf(str);
+
+/* 美術史の区分。追加作品もこの時代ごとに取得し、年代順モードでは年代の位置に差し込む */
+const ERAS = [
+  {l:"中世", a:1150, b:1400},
+  {l:"ルネサンス", a:1400, b:1550},
+  {l:"バロック", a:1550, b:1700},
+  {l:"ロココ・新古典主義", a:1700, b:1800},
+  {l:"ロマン主義・写実主義", a:1800, b:1860},
+  {l:"印象派・後期印象派", a:1860, b:1900},
+  {l:"20世紀の前衛", a:1900, b:1960}
+];
+function eraOf(y){
+  if (y == null) return "年代不明";
+  for (const e of ERAS) if (y >= e.a && y < e.b) return e.l;
+  return y < ERAS[0].a ? "中世以前" : "現代";
+}
+
+async function fetchAIC(era, term){
+  const root = "https://api.artic.edu/api/v1/artworks/";
+  const fields = "&fields=id,title,artist_display,date_display,date_start,date_end,image_id,style_title,short_description,medium_display,artwork_type_title,is_public_domain";
+  const M = "&query[bool][must]";
+  const filt = M + "[0][range][date_start][gte]=" + era.a + M + "[1][range][date_start][lt]=" + era.b +
+    M + "[2][term][is_public_domain]=true" + M + "[3][match][artwork_type_title]=Painting";
+  let j = null;
+  try { j = await getJSON(root + "search?limit=50&page=" + (1 + rnd(6)) + filt + fields); } catch(e){}
+  if (!(j && j.data && j.data.length)){ try { j = await getJSON(root + "search?limit=50&page=1" + filt + fields); } catch(e){} }
+  if (!(j && j.data && j.data.length)) j = await getJSON(root + "search?q=" + encodeURIComponent(term + " painting") + "&limit=100&page=" + (1 + rnd(4)) + fields);
   const base = (j.config && j.config.iiif_url) || "https://www.artic.edu/iiif/2";
   return (j.data || []).filter(d => d.image_id && d.is_public_domain && d.artwork_type_title === "Painting").map(d => {
     const lines = String(d.artist_display || "").split("\n").map(s => s.trim()).filter(Boolean);
     return {
       key: "aic:" + d.id, title: d.title || "Untitled", artist: lines[0] || "Unknown artist",
-      bio: lines.slice(1).join(" · "), date: d.date_display || "", style: d.style_title || "Painting",
+      bio: lines.slice(1).join(" · "), date: d.date_display || "", style: d.style_title || "",
+      year: mid(d.date_start, d.date_end, d.date_display),
       museum: "Art Institute of Chicago", desc: clean(d.short_description), medium: d.medium_display || "",
       urls: [base + "/" + d.image_id + "/full/843,/0/default.jpg", base + "/" + d.image_id + "/full/400,/0/default.jpg"],
       hi: base + "/" + d.image_id + "/full/1686,/0/default.jpg",
@@ -486,17 +524,19 @@ async function fetchAIC(){
   });
 }
 
-async function fetchCMA(){
-  const base = "https://openaccess-api.clevelandart.org/api/artworks/?type=Painting&cc0=1&has_image=1&limit=40&q=" +
-    encodeURIComponent(pick(TERMS)) + "&skip=";
-  let j = await getJSON(base + rnd(100));
-  if (!(j.data && j.data.length)) j = await getJSON(base + "0");
+async function fetchCMA(era, term){
+  const b = "https://openaccess-api.clevelandart.org/api/artworks/?type=Painting&cc0=1&has_image=1&limit=40&created_after=" +
+    era.a + "&created_before=" + era.b;
+  let j = await getJSON(b + "&q=" + encodeURIComponent(term) + "&skip=" + rnd(60));
+  if (!(j.data && j.data.length)) j = await getJSON(b + "&skip=" + rnd(60));
+  if (!(j.data && j.data.length)) j = await getJSON(b);
   return (j.data || []).filter(d => d.images && d.images.web && d.images.web.url).map(d => {
     const c = (d.creators && d.creators[0] && d.creators[0].description) || "";
     const m = c.replace(/\s+/g, " ").match(/^(.*?)\s*\((.*)\)\s*$/);
     return {
       key: "cma:" + d.id, title: d.title || "Untitled", artist: m ? m[1] : (c || "Unknown artist"),
-      bio: m ? m[2] : "", date: d.creation_date || "", style: d.department || "Painting",
+      bio: m ? m[2] : "", date: d.creation_date || "", style: d.department || "",
+      year: mid(d.creation_date_earliest, d.creation_date_latest, d.creation_date),
       museum: "Cleveland Museum of Art", desc: clean(d.description), medium: d.technique || "",
       urls: [d.images.web.url], hi: null,
       page: d.url || ("https://www.clevelandart.org/art/" + d.accession_number)
@@ -504,16 +544,19 @@ async function fetchCMA(){
   });
 }
 
-async function fetchMet(){
+async function fetchMet(era, term){
   const root = "https://collectionapi.metmuseum.org/public/collection/v1/";
-  const s = await getJSON(root + "search?hasImages=true&isPublicDomain=true&medium=Paintings&q=" + encodeURIComponent(pick(TERMS)));
-  const ids = shuffle(s.objectIDs || []).slice(0, 12);
+  const sb = root + "search?hasImages=true&isPublicDomain=true&medium=Paintings&dateBegin=" + era.a + "&dateEnd=" + era.b + "&q=";
+  let s = await getJSON(sb + encodeURIComponent(term));
+  if (!(s.objectIDs && s.objectIDs.length)) s = await getJSON(sb + "painting");
+  const ids = shuffle(s.objectIDs || []).filter(id => !seen.has("met:" + id) && !bankKeys.has("met:" + id)).slice(0, 10);
   const rs = await Promise.allSettled(ids.map(id => getJSON(root + "objects/" + id)));
   return rs.filter(r => r.status === "fulfilled" && r.value && r.value.primaryImageSmall && r.value.isPublicDomain).map(r => {
     const d = r.value;
     return {
       key: "met:" + d.objectID, title: d.title || "Untitled", artist: d.artistDisplayName || d.culture || "Unknown artist",
-      bio: d.artistDisplayBio || "", date: d.objectDate || "", style: d.department || "Painting",
+      bio: d.artistDisplayBio || "", date: d.objectDate || "", style: d.department || "",
+      year: mid(d.objectBeginDate, d.objectEndDate, d.objectDate),
       museum: "The Metropolitan Museum of Art", desc: "", medium: d.medium || "",
       urls: [d.primaryImageSmall], hi: null, page: d.objectURL || "https://www.metmuseum.org/art/collection/search/" + d.objectID
     };
@@ -546,9 +589,9 @@ function buildExtra(it, pos){
   const label = el("article", "label");
   const inner = el("div");
   const meta = el("p", "meta");
-  meta.append(el("span", "era", it.style), el("span", "year", it.date));
+  meta.append(el("span", "era", eraOf(it.year)), el("span", "year", it.date));
   const h2 = el("h2", "serif en", it.title);
-  const orig = el("p", "orig", it.museum);
+  const orig = el("p", "orig", it.museum + (it.style ? " · " + it.style : ""));
   const by = el("p", "by", it.artist + " ");
   if (it.bio) by.append(el("small", "", it.bio));
   inner.append(meta, h2, orig, by);
@@ -572,13 +615,16 @@ function buildExtra(it, pos){
   card._w = { w: it.key }; card._img = img; card._msg = msg; card._src = src; card._urls = [];
   card._resolve = () => Promise.resolve({ urls: it.urls, page: it.page, hi: it.hi });
   card._credit = it.museum; card._hi = null; card._extra = true;
-  card._key = it.key;
+  card._key = it.key; card._year = it.year;
   addFav(card, { title: it.title, artist: it.artist, date: it.date, museum: it.museum, page: it.page });
   art.addEventListener("click", () => { if (card.classList.contains("done")) openZoom(card); });
   return card;
 }
 
-let loadingMore = false;
+/* 追加作品の取得。起動時に全時代ぶんをまとめて取り、あとは見進めるたびに補充する */
+const bank = [], bankKeys = new Set();
+let loadingMore = false, lastFail = 0;
+
 function endCard(){
   let c = feed.querySelector(".endcard");
   if (!c){
@@ -591,8 +637,6 @@ function endCard(){
   }
   return c;
 }
-
-let lastFail = 0;
 function extrasAhead(pos){
   let n = 0;
   for (let k = pos + 1; k < feed.children.length; k++) if (feed.children[k]._extra) n++;
@@ -601,20 +645,64 @@ function extrasAhead(pos){
 function renumber(){
   Array.prototype.forEach.call(feed.children, (c, i) => { if (!c.classList.contains("endcard")) c.dataset.pos = i; });
 }
-async function loadMore(force){
+function eraPool(){
+  const cur = feed.children[current], cy = (cur && cur._year) || 0;
+  const list = mode === "chrono" ? ERAS.filter(e => e.b > cy) : ERAS;
+  return list.length ? list : ERAS.slice(-1);
+}
+function warmEras(){ return shuffle(eraPool()); }
+
+async function fetchBatch(era){
+  const term = pick(TERMS);
+  const rs = await Promise.allSettled([fetchAIC(era, term), fetchCMA(era, term), fetchMet(era, term)]);
+  let items = [];
+  for (const r of rs){
+    if (r.status !== "fulfilled") continue;
+    items = items.concat(shuffle(r.value.filter(x => !seen.has(x.key) && !bankKeys.has(x.key))).slice(0, 6));
+  }
+  return items;
+}
+
+function insertCard(c){
+  const kids = feed.children, n = kids.length, ec = feed.querySelector(".endcard");
+  let at = null;
+  if (mode === "chrono"){
+    const cur = kids[current], cy = cur && cur._year;
+    if (c._year != null){
+      if (cy != null && c._year < cy) return false;
+      for (let k = current + 1; k < n; k++){
+        if (kids[k]._year != null && kids[k]._year > c._year){ at = kids[k]; break; }
+      }
+    }
+  } else if (n - (current + 3) > 0){
+    at = kids[current + 3 + rnd(n - (current + 3))] || null;
+  }
+  feed.insertBefore(c, at || ec || null);
+  if (io) io.observe(c);
+  return true;
+}
+function addItems(items){
+  let n = 0;
+  for (const it of shuffle(items)){
+    if (bankKeys.has(it.key)) continue;
+    bankKeys.add(it.key);
+    if (!insertCard(buildExtra(it, 0))) continue;
+    bank.push(it); n++;
+  }
+  renumber();
+  return n;
+}
+
+async function loadMore(force, eras){
   if (loadingMore) return;
   if (force !== true && Date.now() - lastFail < 30000) return;
   loadingMore = true;
   const ec = endCard();
   ec._msg.replaceChildren(document.createTextNode("作品を探しています…"));
-  const rs = await Promise.allSettled([fetchAIC(), fetchCMA(), fetchMet()]);
-  let items = [];
-  for (const r of rs){
-    if (r.status !== "fulfilled") continue;
-    items = items.concat(shuffle(r.value.filter(x => !seen.has(x.key))).slice(0, 5));
-  }
-  items = shuffle(items);
-  if (!items.length){
+  const list = eras || [pick(eraPool()), pick(eraPool())];
+  const lists = await Promise.all(list.map(e => fetchBatch(e).catch(() => [])));
+  const added = addItems([].concat(...lists));
+  if (!added){
     const retry = el("button", "", "もう一度試す");
     retry.type = "button";
     retry.addEventListener("click", () => loadMore(true));
@@ -624,19 +712,6 @@ async function loadMore(force){
     return;
   }
   ec.remove();
-  for (const it of items){
-    const c = buildExtra(it, 0);
-    const ahead = feed.children.length - (current + 3);
-    if (mode === "shuffle" && ahead > 0){
-      feed.insertBefore(c, feed.children[current + 3 + rnd(ahead + 1)] || null);
-    } else {
-      feed.append(c);
-    }
-    if (io) io.observe(c);
-    seen.add(it.key);
-  }
-  renumber();
-  store.set("ahc1:seen", JSON.stringify([...seen].slice(-3000)));
   loadingMore = false;
   updateCurrent(current);
 }
@@ -751,6 +826,7 @@ window.addEventListener("resize", () => {
 
 const saved = parseInt(store.get("ahc1:pos") || "0", 10);
 render(mode === "chrono" && saved > 0 ? saved : 0);
+loadMore(true, warmEras());
 </script>
 </body>
 </html>
