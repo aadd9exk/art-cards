@@ -367,8 +367,12 @@ async function loadCard(card){
     const info = await card._resolve();
     card._urls = info.urls;
     card._hi = info.hi || null;
-    if (favs[card._key] && !favs[card._key].url){ favs[card._key].url = info.urls[0]; saveFavs(); }
-    await tryUrls(card._img, info.urls);
+    const okUrl = await tryUrls(card._img, info.urls);
+    card._ok = okUrl;
+    if (favs[card._key] && favs[card._key].url !== okUrl){
+      favs[card._key].url = okUrl;
+      saveFavs();
+    }
     card._src.href = info.page; card._src.textContent = "出典 " + card._credit; card._src.hidden = false;
     card.classList.add("done");
     card.dataset.state = "done";
@@ -653,7 +657,7 @@ function addFav(card, rec){
   };
   b.addEventListener("click", () => {
     if (favs[card._key]) delete favs[card._key];
-    else favs[card._key] = Object.assign({}, rec, { url: (card._urls && card._urls[0]) || "", page: card._src.href || rec.page, t: Date.now() });
+    else favs[card._key] = Object.assign({}, rec, { url: card._ok || (card._urls && card._urls[0]) || "", page: card._src.href || rec.page, t: Date.now() });
     saveFavs(); sync();
   });
   card._sync = sync;
@@ -671,7 +675,20 @@ function openFavs(){
     const a = el("a");
     a.href = f.page || "#"; a.target = "_blank"; a.rel = "noopener";
     const img = el("img"); img.alt = ""; img.loading = "lazy";
-    if (f.url) img.src = f.url;
+    const repair = async () => {
+      if (!key.startsWith("w:")) return;
+      try {
+        const info = await resolveImage(key.slice(2));
+        const ok = await tryUrls(img, info.urls);
+        if (favs[key]){ favs[key].url = ok; saveFavs(); }
+      } catch(e){}
+    };
+    if (f.url){
+      img.src = f.url;
+      img.onerror = () => { img.onerror = null; repair(); };
+    } else {
+      repair();
+    }
     const tx = el("div", "tx");
     tx.append(el("div", "t", f.title), el("div", "s", f.artist + (f.date ? " · " + f.date : "")), el("div", "s", f.museum || ""));
     a.append(img, tx);
